@@ -21,6 +21,7 @@ import android.graphics.drawable.RippleDrawable;
 import android.util.Base64;
 import android.view.View;
 import java.io.File;
+import java.util.concurrent.Executor;
 
 /**
  * Custom obsidian-glass artwork, voxel landscape banner, pixel avatar/thumbnail views, and
@@ -41,50 +42,115 @@ final class GloryArtwork {
         return (int) (value * context.getResources().getDisplayMetrics().density + 0.5f);
     }
 
+    private static int sampleSize(BitmapFactory.Options bounds, int maxDimension) {
+        int width = Math.max(1, bounds.outWidth);
+        int height = Math.max(1, bounds.outHeight);
+        int sample = 1;
+        while (width / sample > maxDimension || height / sample > maxDimension) {
+            sample <<= 1;
+        }
+        return sample;
+    }
+
+    private static Bitmap decodeSmallFile(File file, int maxDimension) {
+        if (file == null || !file.isFile()) {
+            return null;
+        }
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            return null;
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sampleSize(bounds, maxDimension);
+        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        options.inDither = true;
+        return BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+    }
+
+    private static Bitmap decodeSmallBytes(byte[] bytes, int maxDimension) {
+        if (bytes == null || bytes.length == 0) {
+            return null;
+        }
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            return null;
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sampleSize(bounds, maxDimension);
+        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        options.inDither = true;
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+    }
+
+    private static Bitmap[] decodeSkin(File file) {
+        Bitmap empty = null;
+        if (file == null || !file.isFile()) {
+            return new Bitmap[] {empty, empty};
+        }
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+        if (bounds.outWidth < 64 || bounds.outHeight < 32) {
+            return new Bitmap[] {empty, empty};
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sampleSize(bounds, 128);
+        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        Bitmap full = BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+        if (full == null || full.getWidth() < 64 || full.getHeight() < 32) {
+            return new Bitmap[] {empty, empty};
+        }
+        int scale = Math.max(1, full.getWidth() / 64);
+        Bitmap head = Bitmap.createBitmap(full, 8 * scale, 8 * scale, 8 * scale, 8 * scale);
+        Bitmap hat = full.getHeight() >= 64 * scale
+                ? Bitmap.createBitmap(full, 40 * scale, 8 * scale, 8 * scale, 8 * scale)
+                : null;
+        return new Bitmap[] {head, hat};
+    }
+
     /** Deep obsidian backdrop with emerald + violet aurora radial glows matching the mockup. */
     static final class AuroraBackdropDrawable extends Drawable {
-        private final Paint bgPaint = new Paint();
-        private final Paint emeraldPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint violetPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         AuroraBackdropDrawable() {
-            bgPaint.setColor(0xFF0B0E14);
+            backgroundPaint.setDither(true);
         }
 
         @Override
         protected void onBoundsChange(Rect bounds) {
             super.onBoundsChange(bounds);
-            float w = Math.max(1f, bounds.width());
-            float h = Math.max(1f, bounds.height());
-            emeraldPaint.setShader(new RadialGradient(
-                    w * 0.24f,
-                    h * 0.08f,
-                    Math.max(w, h) * 0.65f,
-                    new int[] {0x2B10B981, 0x1010B981, 0x0010B981},
-                    new float[] {0f, 0.45f, 1f},
-                    Shader.TileMode.CLAMP));
-            violetPaint.setShader(new RadialGradient(
-                    w * 0.84f,
-                    h * 0.14f,
-                    Math.max(w, h) * 0.60f,
-                    new int[] {0x267C3AED, 0x0D7C3AED, 0x007C3AED},
-                    new float[] {0f, 0.5f, 1f},
+            float width = Math.max(1f, bounds.width());
+            float height = Math.max(1f, bounds.height());
+            backgroundPaint.setShader(new LinearGradient(
+                    0f,
+                    0f,
+                    width,
+                    height,
+                    new int[] {0xFF10231F, 0xFF0B0E14, 0xFF17142A},
+                    new float[] {0f, 0.56f, 1f},
                     Shader.TileMode.CLAMP));
         }
 
         @Override
         public void draw(Canvas canvas) {
-            Rect b = getBounds();
-            canvas.drawRect(b, bgPaint);
-            canvas.drawRect(b, emeraldPaint);
-            canvas.drawRect(b, violetPaint);
+            canvas.drawRect(getBounds(), backgroundPaint);
         }
 
         @Override
-        public void setAlpha(int alpha) {}
+        public void setAlpha(int alpha) {
+            backgroundPaint.setAlpha(alpha);
+            invalidateSelf();
+        }
 
         @Override
-        public void setColorFilter(ColorFilter colorFilter) {}
+        public void setColorFilter(ColorFilter colorFilter) {
+            backgroundPaint.setColorFilter(colorFilter);
+            invalidateSelf();
+        }
 
         @Override
         public int getOpacity() {
@@ -298,53 +364,92 @@ final class GloryArtwork {
     static final class HeroLandscapeView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint pixelPaint = new Paint();
+        private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
         private final Path clipPath = new Path();
         private final RectF boundsRect = new RectF();
+        private final Rect bitmapDestination = new Rect();
         private final float radius;
         private LinearGradient skyShader;
         private RadialGradient sunGlowShader;
-        private int lastW;
-        private int lastH;
+        private Bitmap sceneBitmap;
 
         HeroLandscapeView(Context context) {
             super(context);
             this.radius = dp(context, 16);
+            setWillNotDraw(false);
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+            super.onSizeChanged(w, h, oldW, oldH);
+            rebuildScene(w, h);
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (sceneBitmap == null && getWidth() > 0 && getHeight() > 0) {
+                rebuildScene(getWidth(), getHeight());
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            if (sceneBitmap != null) {
+                sceneBitmap.recycle();
+                sceneBitmap = null;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        private void rebuildScene(int w, int h) {
+            if (sceneBitmap != null) {
+                sceneBitmap.recycle();
+                sceneBitmap = null;
+            }
+            if (w <= 0 || h <= 0) {
+                return;
+            }
+            bitmapDestination.set(0, 0, w, h);
+            sceneBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            drawScene(new Canvas(sceneBitmap), w, h);
+            invalidate();
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) {
-                return;
+            super.onDraw(canvas);
+            if (sceneBitmap != null && !sceneBitmap.isRecycled()) {
+                canvas.drawBitmap(
+                        sceneBitmap,
+                        null,
+                        bitmapDestination,
+                        bitmapPaint);
             }
-            if (w != lastW || h != lastH) {
-                lastW = w;
-                lastH = h;
-                boundsRect.set(0f, 0f, w, h);
-                clipPath.reset();
-                clipPath.addRoundRect(boundsRect, radius, radius, Path.Direction.CW);
-                skyShader = new LinearGradient(
-                        0f, 0f, 0f, h * 0.72f,
-                        new int[] {0xFF1F1D3A, 0xFF4C2C55, 0xFFB8564B, 0xFFF3A752},
-                        new float[] {0f, 0.36f, 0.72f, 1f},
-                        Shader.TileMode.CLAMP);
-                sunGlowShader = new RadialGradient(
-                        w * 0.56f, h * 0.58f, h * 0.56f,
-                        new int[] {0xDDFDE68A, 0x66F59E0B, 0x00F59E0B},
-                        new float[] {0f, 0.45f, 1f},
-                        Shader.TileMode.CLAMP);
-            }
+        }
+
+        private void drawScene(Canvas canvas, int w, int h) {
+            boundsRect.set(0f, 0f, w, h);
+            clipPath.reset();
+            clipPath.addRoundRect(boundsRect, radius, radius, Path.Direction.CW);
+            skyShader = new LinearGradient(
+                    0f, 0f, 0f, h * 0.72f,
+                    new int[] {0xFF1F1D3A, 0xFF4C2C55, 0xFFB8564B, 0xFFF3A752},
+                    new float[] {0f, 0.36f, 0.72f, 1f},
+                    Shader.TileMode.CLAMP);
+            sunGlowShader = new RadialGradient(
+                    w * 0.56f, h * 0.58f, h * 0.56f,
+                    new int[] {0xDDFDE68A, 0x66F59E0B, 0x00F59E0B},
+                    new float[] {0f, 0.45f, 1f},
+                    Shader.TileMode.CLAMP);
 
             canvas.save();
             canvas.clipPath(clipPath);
 
-            // Sunset sky
             paint.setShader(skyShader);
             canvas.drawRect(boundsRect, paint);
             paint.setShader(null);
 
-            // Radiant sun glow + voxel sun square
             paint.setShader(sunGlowShader);
             canvas.drawRect(boundsRect, paint);
             paint.setShader(null);
@@ -354,20 +459,14 @@ final class GloryArtwork {
             pixelPaint.setColor(0xFFFEF3C7);
             canvas.drawRect(sunX, sunY, sunX + sunSize, sunY + sunSize, pixelPaint);
 
-            // Soft upper twilight stars & pixel clouds
             pixelPaint.setColor(0x55FFFFFF);
             float unit = Math.max(4f, h / 22f);
             drawCloud(canvas, w * 0.18f, h * 0.22f, unit, 0x3AFFE4B5);
             drawCloud(canvas, w * 0.73f, h * 0.17f, unit * 0.85f, 0x33FFD7AA);
-
-            // Distant indigo voxel peaks
             drawVoxelRidge(canvas, w, h, 0.62f, 0.26f, 11, 0xFF2E274A, 0x44C084FC);
-            // Mid-range plum-slate mountain range
             drawVoxelRidge(canvas, w, h, 0.70f, 0.20f, 14, 0xFF1A1F34, 0x55F59E0B);
-            // Foreground dark obsidian & emerald pine cliffs
             drawVoxelRidge(canvas, w, h, 0.80f, 0.16f, 18, 0xFF0E1821, 0x6610B981);
 
-            // Alpine valley water shimmer strip at bottom right
             pixelPaint.setColor(0xFF132234);
             canvas.drawRect(0f, h * 0.84f, w, h, pixelPaint);
             pixelPaint.setColor(0x55FBBF24);
@@ -375,7 +474,6 @@ final class GloryArtwork {
             pixelPaint.setColor(0x3010B981);
             canvas.drawRect(w * 0.10f, h * 0.88f, w * 0.36f, h * 0.92f, pixelPaint);
 
-            // Subtle inner glass frame border
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Math.max(1f, radius * 0.08f));
             paint.setColor(0x38FFFFFF);
@@ -402,7 +500,7 @@ final class GloryArtwork {
             float step = w / (float) columns;
             float blockStep = Math.max(4f, h / 18f);
             for (int i = 0; i < columns; i++) {
-                float norm = (i / (float) Math.max(1, columns - 1));
+                float norm = i / (float) Math.max(1, columns - 1);
                 double wave = Math.sin(norm * Math.PI * 2.3 + baseFrac * 9.0) * 0.55
                         + Math.cos(norm * Math.PI * 4.7 + columns) * 0.45;
                 float peakY = h * (baseFrac - (float) ((wave * 0.5 + 0.5) * ampFrac));
@@ -425,6 +523,8 @@ final class GloryArtwork {
         private final RectF rect = new RectF();
         private Bitmap headBitmap;
         private Bitmap hatBitmap;
+        private String skinKey;
+        private int skinRequest;
         private final float cornerRadius;
 
         PixelAvatarView(Context context) {
@@ -434,26 +534,37 @@ final class GloryArtwork {
             bmpPaint.setAntiAlias(false);
         }
 
-        void setSkinFile(File skinFile) {
+        void setSkinFile(final File skinFile, Executor executor) {
+            final String key = skinFile == null || !skinFile.isFile()
+                    ? ""
+                    : skinFile.getAbsolutePath() + ":" + skinFile.lastModified() + ":" + skinFile.length();
+            if (key.equals(skinKey)) {
+                return;
+            }
+            skinKey = key;
+            final int request = ++skinRequest;
             headBitmap = null;
             hatBitmap = null;
-            if (skinFile != null && skinFile.isFile()) {
-                Bitmap full = BitmapFactory.decodeFile(skinFile.getPath());
-                if (full != null) {
-                    int w = full.getWidth();
-                    int h = full.getHeight();
-                    if (w >= 64 && h >= 32) {
-                        int scale = Math.max(1, w / 64);
-                        headBitmap = Bitmap.createBitmap(
-                                full, 8 * scale, 8 * scale, 8 * scale, 8 * scale);
-                        if (h >= 64 * scale) {
-                            hatBitmap = Bitmap.createBitmap(
-                                    full, 40 * scale, 8 * scale, 8 * scale, 8 * scale);
-                        }
-                    }
-                }
-            }
             invalidate();
+            if (key.isEmpty()) {
+                return;
+            }
+            executor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    final Bitmap[] bitmaps = decodeSkin(skinFile);
+                    post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (request == skinRequest) {
+                                headBitmap = bitmaps[0];
+                                hatBitmap = bitmaps[1];
+                                invalidate();
+                            }
+                        }
+                    });
+                }
+            });
         }
 
         @Override
@@ -518,6 +629,7 @@ final class GloryArtwork {
         private final RectF rect = new RectF();
         private final float cornerRadius;
         private Bitmap bitmap;
+        private int bitmapRequest;
 
         ThumbnailView(Context context, int kind) {
             super(context);
@@ -525,29 +637,63 @@ final class GloryArtwork {
             this.cornerRadius = dp(context, 7);
         }
 
-        void setWorldIcon(File iconFile) {
-            bitmap = (iconFile != null && iconFile.isFile())
-                    ? BitmapFactory.decodeFile(iconFile.getPath())
-                    : null;
+        void setWorldIcon(final File iconFile, Executor executor) {
+            final int request = ++bitmapRequest;
+            bitmap = null;
             invalidate();
+            if (iconFile == null || !iconFile.isFile()) {
+                return;
+            }
+            executor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    final Bitmap decoded = decodeSmallFile(iconFile, 96);
+                    post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (request == bitmapRequest) {
+                                bitmap = decoded;
+                                invalidate();
+                            }
+                        }
+                    });
+                }
+            });
         }
 
-        void setServerIconBase64(String base64Png) {
+        void setServerIconBase64(final String base64Png, Executor executor) {
+            final int request = ++bitmapRequest;
             bitmap = null;
-            if (base64Png != null && !base64Png.isEmpty()) {
-                try {
-                    String clean = base64Png;
-                    int comma = clean.indexOf(',');
-                    if (comma >= 0) {
-                        clean = clean.substring(comma + 1);
-                    }
-                    byte[] raw = Base64.decode(clean, Base64.DEFAULT);
-                    bitmap = BitmapFactory.decodeByteArray(raw, 0, raw.length);
-                } catch (IllegalArgumentException ignored) {
-                    bitmap = null;
-                }
-            }
             invalidate();
+            if (base64Png == null || base64Png.isEmpty()) {
+                return;
+            }
+            executor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    Bitmap decoded = null;
+                    try {
+                        String clean = base64Png;
+                        int comma = clean.indexOf(',');
+                        if (comma >= 0) {
+                            clean = clean.substring(comma + 1);
+                        }
+                        decoded = decodeSmallBytes(Base64.decode(clean, Base64.DEFAULT), 96);
+                    } catch (IllegalArgumentException ignored) {
+                        // Keep the small built-in server tile on malformed icon data.
+                    }
+                    final Bitmap result = decoded;
+                    post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (request == bitmapRequest) {
+                                bitmap = result;
+                                invalidate();
+                            }
+                        }
+                    });
+                }
+            });
         }
 
         @Override

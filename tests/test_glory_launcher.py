@@ -61,6 +61,19 @@ class GloryManifestAndResources(unittest.TestCase):
         self.assertNotIn("DIAGNOSTICS", source)
         self.assertIn("R.string.glory_launch_game", home)
 
+    def test_launcher_rendering_caches_static_art_and_decodes_images_off_ui_thread(self):
+        source = (JAVA_DIR / "LauncherActivity.java").read_text(encoding="utf-8")
+        artwork = (JAVA_DIR / "GloryArtwork.java").read_text(encoding="utf-8")
+        create = source.split("protected void onCreate(", 1)[1].split("@Override", 1)[0]
+        self.assertNotIn("refreshSnapshot();", create)
+        self.assertIn("setSkinFile(snapshot.profile.activeSkinFile, ioExecutor)", source)
+        self.assertIn("setWorldIcon(world.iconFile, ioExecutor)", source)
+        self.assertIn("setServerIconBase64(srv.iconBase64, ioExecutor)", source)
+        self.assertIn("sceneBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)", artwork)
+        self.assertIn("canvas.drawBitmap(\n                        sceneBitmap", artwork)
+        self.assertIn("decodeSmallFile(iconFile, 96)", artwork)
+        self.assertNotIn("postInvalidate", artwork)
+
     def test_launcher_activity_runs_as_persistent_landscape_dashboard(self):
         manifest = ET.parse(ANDROID / "AndroidManifest.xml").getroot()
         app = manifest.find("application")

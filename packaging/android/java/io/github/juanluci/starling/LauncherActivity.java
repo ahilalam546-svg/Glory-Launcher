@@ -45,6 +45,7 @@ import java.text.DateFormat;
 import java.util.Date;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
 
 /**
  * Glory Launcher dashboard in the isolated `:launcher` process.
@@ -68,7 +69,19 @@ public final class LauncherActivity extends Activity {
         CONTROLS
     }
 
-    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(new ThreadFactory() {
+        @Override
+        public Thread newThread(final Runnable task) {
+            return new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    android.os.Process.setThreadPriority(
+                            android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                    task.run();
+                }
+            }, "glory-launcher-io");
+        }
+    });
     private volatile boolean destroyed;
     private boolean trampolineMode;
 
@@ -138,8 +151,6 @@ public final class LauncherActivity extends Activity {
 
         if (handed != null) {
             handleIncomingUri(handed);
-        } else {
-            refreshSnapshot();
         }
     }
 
@@ -436,7 +447,7 @@ public final class LauncherActivity extends Activity {
         }
         profileNameView.setText(snapshot.profile.activeName);
         profileSubView.setText(snapshot.profile.activeProvider);
-        profileAvatar.setSkinFile(snapshot.profile.activeSkinFile);
+        profileAvatar.setSkinFile(snapshot.profile.activeSkinFile, ioExecutor);
 
         storageBadgeView.setText(snapshot.usingSharedStorage ? "Shared Folder" : "App Storage");
         if (pendingImportBanner != null) {
@@ -560,7 +571,7 @@ public final class LauncherActivity extends Activity {
                 LinearLayout row = makeItemCard();
                 GloryArtwork.ThumbnailView thumb = new GloryArtwork.ThumbnailView(
                         this, GloryArtwork.ThumbnailView.KIND_WORLD);
-                thumb.setWorldIcon(world.iconFile);
+                thumb.setWorldIcon(world.iconFile, ioExecutor);
                 LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(dp(36), dp(36));
                 tLp.rightMargin = dp(10);
                 row.addView(thumb, tLp);
@@ -631,7 +642,7 @@ public final class LauncherActivity extends Activity {
                 LinearLayout row = makeItemCard();
                 GloryArtwork.ThumbnailView thumb = new GloryArtwork.ThumbnailView(
                         this, GloryArtwork.ThumbnailView.KIND_SERVER);
-                thumb.setServerIconBase64(srv.iconBase64);
+                thumb.setServerIconBase64(srv.iconBase64, ioExecutor);
                 LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(dp(36), dp(36));
                 tLp.rightMargin = dp(10);
                 row.addView(thumb, tLp);
